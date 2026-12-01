@@ -810,7 +810,7 @@ describe('syncNow', () => {
 
     const background = syncNow();
     await new Promise((r) => setTimeout(r, 5)); // let the pass snapshot local protocols
-    const backup = { protocols: [{ id: 'p1', owner: 'Victor', name: 'restored', startDate: '2024-01-01', status: 'active', doseConfigs: [], updatedAt: ts }] };
+    const backup = { version: 1, protocols: [{ id: 'p1', owner: 'Victor', name: 'restored', startDate: '2024-01-01', status: 'active', doseConfigs: [], updatedAt: ts }] };
     await importData(JSON.stringify(backup), 'Victor');
     await background;
     cloud.delayKinds = new Set();

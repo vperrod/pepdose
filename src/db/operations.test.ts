@@ -354,12 +354,12 @@ describe('validateImport', () => {
   });
 
   it('accepts valid numbers in numeric fields', () => {
-    expect(() => validateImport({ vials: [{ id: 'v1', peptideId: 'bpc-157', amountMg: 10, bacWaterMl: 2, dosesRemaining: 20, totalDoses: 20 }] }))
+    expect(() => validateImport({ version: 1, vials: [{ id: 'v1', peptideId: 'bpc-157', amountMg: 10, bacWaterMl: 2, dosesRemaining: 20, totalDoses: 20 }] }))
       .not.toThrow();
   });
 
   it('accepts an entry with optional numeric fields absent', () => {
-    expect(() => validateImport({ healthMarkers: [{ id: 'h1', date: '2026-07-15' }] }))
+    expect(() => validateImport({ version: 1, healthMarkers: [{ id: 'h1', date: '2026-07-15' }] }))
       .not.toThrow();
   });
 
@@ -392,6 +392,20 @@ describe('validateImport shapes and allowed values', () => {
     ['vials', { id: 'v1', peptideId: 'bpc-157', status: 'hacked' }],
   ])('rejects a malformed %s row: %j', (store, row) => {
     expect(() => validateImport({ [store]: [row] })).toThrow(store);
+  });
+});
+
+describe('validateImport backup header', () => {
+  it.each([{}, { version: 2 }, { version: '1' }])('rejects an unsupported version: %j', (header) => {
+    expect(() => validateImport({ ...header, vials: [] })).toThrow('version');
+  });
+
+  it('rejects an unknown store', () => {
+    expect(() => validateImport({ version: 1, deletions: [] })).toThrow('unknown store: deletions');
+  });
+
+  it('accepts an early export that still carries editHistory', () => {
+    expect(() => validateImport({ version: 1, editHistory: [] })).not.toThrow();
   });
 });
 

@@ -453,6 +453,8 @@ export async function getHealthMarkers(startDate?: string, endDate?: string): Pr
 
 // --- Export / Import ---
 
+const BACKUP_VERSION = 1;
+
 /** `filter` is the active view filter: a backup taken while viewing one
  *  profile must not hand that profile the other one's rows. Required, not
  *  defaulted — an unscoped export is exactly the leak this guards against. */
@@ -465,7 +467,7 @@ export async function exportAllData(filter: ViewFilter): Promise<string> {
     vials: filterByOwner(await db.getAll('vials'), filter),
     healthMarkers: filterByOwner(await db.getAll('healthMarkers'), filter),
     exportDate: new Date().toISOString(),
-    version: 1,
+    version: BACKUP_VERSION,
   };
   return JSON.stringify(data, null, 2);
 }
@@ -568,6 +570,10 @@ export function validateRecord(storeName: (typeof IMPORT_STORES)[number], item: 
   }
 }
 
+// Non-store keys a real export carries; early exports also had editHistory,
+// which importData never writes.
+const IMPORT_HEADER = ['version', 'exportDate', 'editHistory'];
+
 /** Validates a parsed backup's shape. Throws (before any write) on anything
  *  that isn't a pepdose export, so a bad file can't corrupt existing state. */
 export function validateImport(data: unknown): asserts data is Record<string, unknown> {
@@ -580,6 +586,12 @@ export function validateImport(data: unknown): asserts data is Record<string, un
     if (rows === undefined) continue;
     if (!Array.isArray(rows)) throw new Error(`${storeName} must be an array`);
     for (const item of rows) validateRecord(storeName, item);
+  }
+  const known: readonly string[] = [...IMPORT_STORES, ...IMPORT_HEADER];
+  const unknown = Object.keys(obj).find((key) => !known.includes(key));
+  if (unknown !== undefined) throw new Error(`Backup contains unknown store: ${unknown}`);
+  if (obj.version !== BACKUP_VERSION) {
+    throw new Error(`Unsupported backup version: ${String(obj.version)}`);
   }
 }
 
