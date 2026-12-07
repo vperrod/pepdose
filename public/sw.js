@@ -1,16 +1,19 @@
 // MUST be bumped with every shipped fix: installed PWAs only reinstall the SW (and drop stale caches) when sw.js bytes change — an unbumped deploy leaves devices on the old build.
-const CACHE_NAME = 'pepdose-v15';
+const CACHE_NAME = 'pepdose-v16';
 const BASE = '/pepdose/';
+// Filled with the hashed build output by vite.config.ts, so unvisited lazy routes work offline.
+const PRECACHE_ASSETS = [];
 const STATIC_ASSETS = [
   BASE,
   BASE + 'index.html',
   BASE + 'manifest.json',
   BASE + 'icons/icon-192.svg',
+  BASE + 'spa-redirect.js',
 ];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS))
+    caches.open(CACHE_NAME).then((cache) => cache.addAll([...STATIC_ASSETS, ...PRECACHE_ASSETS.map((a) => BASE + a)]))
   );
   self.skipWaiting();
 });
@@ -66,12 +69,14 @@ self.addEventListener('fetch', (event) => {
       .then((response) => {
         // Never cache errors: a stored 404/500 would be served on later
         // offline/network-fail requests.
-        if (response.ok) {
+        // HTML here is the server's SPA fallback standing in for a removed chunk.
+        if (response.ok && !response.headers.get('content-type')?.includes('text/html')) {
           const clone = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
         }
         return response;
       })
-      .catch(() => caches.match(event.request).then((r) => r || caches.match(BASE)))
+      // ignoreVary: precached entries were fetched without the Origin header module requests send.
+      .catch(() => caches.match(event.request, { ignoreVary: true }).then((r) => r || Response.error()))
   );
 });

@@ -1,9 +1,29 @@
-import { defineConfig } from 'vite'
+import { createHash } from 'node:crypto'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
+// Writes the hashed build output into dist/sw.js, and versions its cache by that list.
+function precacheAssets(): Plugin {
+  return {
+    name: 'precache-assets',
+    apply: 'build',
+    writeBundle({ dir }, bundle) {
+      const assets = JSON.stringify(Object.keys(bundle).filter((f) => f.startsWith('assets/')).sort())
+      const hash = createHash('sha256').update(assets).digest('hex').slice(0, 8)
+      const source = readFileSync(`${dir}/sw.js`, 'utf8')
+      const output = source
+        .replace('const PRECACHE_ASSETS = [];', `const PRECACHE_ASSETS = ${assets};`)
+        .replace(/(const CACHE_NAME = '[^']+)'/, `$1-${hash}'`)
+      if (!output.includes(assets) || !output.includes(`-${hash}'`)) this.error('sw.js precache placeholders not found')
+      writeFileSync(`${dir}/sw.js`, output)
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), precacheAssets()],
   base: '/pepdose/',
   // Stamped into Settings so "is my phone on the new build?" is answerable.
   define: { __BUILD_TIME__: JSON.stringify(new Date().toISOString().slice(0, 16).replace('T', ' ')) },

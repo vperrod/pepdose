@@ -133,6 +133,10 @@ npm run lint         # eslint — repo has pre-existing errors; don't add new on
   (`components/ProtocolTimeline.tsx`) is driven by pure
   `utils/protocolTimeline.ts` (`buildTimeline`, unit-tested), which marks break
   weeks via the `isBreak` flag on each `WeekSegment`.
+- Offline (`public/sw.js`): the build writes every hashed asset into `PRECACHE_ASSETS`
+  and suffixes `CACHE_NAME` with a hash of that list (`precacheAssets` in
+  `vite.config.ts`). Only navigations fall back to the app shell; `main.tsx` reloads
+  once on `vite:preloadError`.
 - PWA "Next Dose" widget: `public/widgets/next-dose.html` + `widgets` member in
   `public/manifest.json` (self-contained, reads IndexedDB directly; Android/Chromium only).
 - Pen clicks per dose: a protocol's dose entry carries an optional `recon`
