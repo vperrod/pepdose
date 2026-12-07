@@ -144,6 +144,14 @@ describe('a scheduled dose never times itself by its injection date', () => {
     expect(plan.push).toEqual([]);
   });
 
+  it('trusts a remote write stamped slightly ahead of a slow device clock', () => {
+    const ahead = new Date(Date.now() + 30_000).toISOString();
+    const local = [{ id: 'd1', updatedAt: '2026-01-01T00:00:00Z' }];
+    expect(planMerge(local, [remote('d1', ahead)]).push).toEqual([]);
+    expect(planMerge(local, [remote('d1', ahead)]).localPut).toHaveLength(1);
+    expect(planMerge(local, [ledgerTombstone('d1', ahead)]).localDelete).toEqual(['d1']);
+  });
+
   it('lets a local delete beat a remote row stamped a day ahead (clock skew or forgery)', () => {
     const ahead = new Date(Date.now() + 864e5).toISOString();
     const plan = planMerge(

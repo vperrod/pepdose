@@ -42,12 +42,13 @@ export function rowTs(row: Timestamped): number {
   return Number.isNaN(n) ? 0 : n;
 }
 
-/** When the cloud says a row was written. A stamp in the future can only come
- *  from the old bug that timed scheduled doses by their injection date, and it
- *  would outrank every real edit and every delete — so it counts for nothing. */
+/** When the cloud says a row was written. A stamp slightly ahead is just this
+ *  device's clock running slow. One further ahead comes from the old bug that
+ *  timed scheduled doses by their injection date, and it would outrank every
+ *  real edit and every delete — so it counts for nothing. */
 export function remoteTs(row: RemoteRow): number {
   const n = Date.parse(row.updated_at);
-  return Number.isNaN(n) || n > Date.now() ? 0 : n;
+  return Number.isNaN(n) || n > Date.now() + CLOCK_SKEW_MS ? 0 : n;
 }
 
 /** Pure union-merge decision for one record kind. Never drops a live row from
