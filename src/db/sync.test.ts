@@ -176,6 +176,17 @@ describe('server-time anchor', () => {
     expect(planMerge([], [cloudRow], [deletion], -DAY).localPut).toHaveLength(1);
   });
 
+  it('an older edit stamped 1 h ahead of the cloud row loses once the fast clock is measured', () => {
+    const HOUR = 3_600_000;
+    const cloudWrite = Date.now() - 2 * HOUR - 60_000; // device runs 2 h fast; server clock: 1 min ago
+    const local = { id: 'a', updatedAt: iso(cloudWrite + HOUR) }; // really written 1 h before the cloud row
+    const plan = planMerge([local], [remote('a', iso(cloudWrite))], [], -2 * HOUR);
+    expect({ push: plan.push, localPut: plan.localPut }).toEqual({
+      push: [],
+      localPut: [{ id: 'a', updatedAt: iso(cloudWrite) }],
+    });
+  });
+
   it('a pushed future stamp is rewritten locally, so it cannot keep winning', async () => {
     await clearAllData();
     resetSyncCursor();
