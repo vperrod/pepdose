@@ -206,7 +206,8 @@ npm run lint         # eslint — repo has pre-existing errors; don't add new on
   per past edit, each with its old dose (2.5 / 2.5 / 5 on the same day). Fixed in
   three places — `rowTs` drops the `date` fallback, `remoteTs` treats any
   cloud stamp more than 5 min ahead as untrustworthy (0) so pre-fix rows can't outrank a delete,
-  and pushes clamp `updated_at` to now. Local stamps are clamped to now too
+  and pushes clamp `updated_at` to now. "Now" is server time when the `server_now` RPC
+  (`0004_server_now.sql`) is applied, else the device clock. Local stamps are clamped to now too
   (`planMerge`, and `importData` re-stamps a future backup row), so a fast clock
   or restored backup can't win LWW forever. `saveScheduledDoses` stamps `createdAt`.
   `repairDuplicateScheduledDoses()` (run from App on every start once idle, pure planner in

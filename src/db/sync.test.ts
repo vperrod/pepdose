@@ -164,6 +164,29 @@ describe('a scheduled dose never times itself by its injection date', () => {
   });
 });
 
+describe('server-time anchor', () => {
+  const DAY = 864e5;
+  const iso = (ms: number) => new Date(ms).toISOString();
+
+  it('a day-fast device does not beat a newer cloud edit with its older edit or delete', () => {
+    const olderLocal = iso(Date.now() - 3_600_000); // device clock: written 1 h ago
+    const cloudRow = remote('a', iso(Date.now() - DAY - 60_000)); // server clock: 1 min ago
+    expect(planMerge([{ id: 'a', updatedAt: olderLocal }], [cloudRow], [], -DAY).localPut).toHaveLength(1);
+    const deletion = { id: 'a', kind: 'protocols' as const, deletedAt: olderLocal };
+    expect(planMerge([], [cloudRow], [deletion], -DAY).localPut).toHaveLength(1);
+  });
+
+  it('a pushed future stamp is rewritten locally, so it cannot keep winning', async () => {
+    await clearAllData();
+    resetSyncCursor();
+    cloud.remote = [];
+    const db = await getDB();
+    await db.put('protocols', { id: 'fast', owner: 'Victor', updatedAt: iso(Date.now() + DAY) } as never);
+    await syncNow();
+    expect(Date.parse((await db.get('protocols', 'fast'))!.updatedAt!)).toBeLessThanOrEqual(Date.now());
+  });
+});
+
 describe('regenerating a schedule does not leave the old generation behind', () => {
   // The reported symptom: one protocol, three rows on the same day (2.5, 2.5, 5).
   // Each protocol edit deleted the old doses locally, but the cloud still held

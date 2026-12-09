@@ -46,9 +46,32 @@ export function rowTs(row: Timestamped): number {
  *  device's clock running slow. One further ahead comes from the old bug that
  *  timed scheduled doses by their injection date, and it would outrank every
  *  real edit and every delete — so it counts for nothing. */
-export function remoteTs(row: RemoteRow): number {
+export function remoteTs(row: RemoteRow, offset = 0): number {
   const n = Date.parse(row.updated_at);
-  return Number.isNaN(n) || n > Date.now() + CLOCK_SKEW_MS ? 0 : n;
+  return Number.isNaN(n) || n > Date.now() + offset + CLOCK_SKEW_MS ? 0 : n;
+}
+
+/** A local stamp on the server's timeline (`offset` = server minus device clock).
+ *  A stamp ahead of server time was written by a fast clock: shift it back by the
+ *  measured skew. Never later than server now, so it cannot win forever. */
+function localStampTs(ts: number, offset: number): number {
+  const now = Date.now() + offset;
+  return Math.min(ts > now + CLOCK_SKEW_MS ? ts + Math.min(offset, 0) : ts, now);
+}
+
+/** Server minus device clock in ms, only for a device running fast beyond the
+ *  tolerance. 0 otherwise, or when the `server_now` RPC is unavailable (migration
+ *  0004 not applied, offline). Slow clocks are not corrected: a local stamp does
+ *  not say whether it came from this clock or was pulled from the cloud. */
+async function serverOffset(): Promise<number> {
+  try {
+    const { data, error } = await supabase!.rpc('server_now');
+    const n = error ? NaN : Date.parse(data as string);
+    const offset = n - Date.now();
+    return offset < -CLOCK_SKEW_MS ? offset : 0; // NaN falls to 0
+  } catch {
+    return 0;
+  }
 }
 
 /** Pure union-merge decision for one record kind. Never drops a live row from
@@ -63,6 +86,7 @@ export function planMerge(
   localRows: Timestamped[],
   remoteRows: RemoteRow[],
   localDeletions: DeletionRecord[] = [],
+  offset = 0,
 ): {
   push: Timestamped[];
   localPut: Timestamped[];
@@ -76,7 +100,6 @@ export function planMerge(
   const remote = new Map(remoteRows.filter((r) => r.deleted || r.data?.id === r.id).map((r) => [r.id, r]));
   const ledger = new Map(localDeletions.map((d) => [d.id, d]));
   const ids = new Set<string>([...local.keys(), ...remote.keys(), ...ledger.keys()]);
-  const now = Date.now();
 
   const push: Timestamped[] = [];
   const localPut: Timestamped[] = [];
@@ -89,10 +112,10 @@ export function planMerge(
     const r = remote.get(id);
     const d = ledger.get(id);
     // A local stamp ahead of the clock (fast device, restored backup) must not
-    // outrank every remote edit forever; the push below stamps the cloud with
-    // min(stamp, now) too, so the two sides compare on the same footing.
-    const lts = l ? Math.min(rowTs(l), now) : -1;
-    const rts = r ? remoteTs(r) : -1;
+    // outrank every remote edit forever; the push below stamps the cloud the
+    // same way, so the two sides compare on the same footing.
+    const lts = l ? localStampTs(rowTs(l), offset) : -1;
+    const rts = r ? remoteTs(r, offset) : -1;
 
     if (l && d) {
       // Row re-created locally after a delete — it's alive; drop the stale entry.
@@ -105,7 +128,7 @@ export function planMerge(
       if (r.deleted) {
         if (d) ledgerResolved.push(id); // tombstone already in the cloud
       } else if (d) {
-        if (Date.parse(d.deletedAt) > rts) pushTombstone.push(d);
+        if (localStampTs(Date.parse(d.deletedAt), offset) > rts) pushTombstone.push(d);
         else { localPut.push(r.data); ledgerResolved.push(id); } // remote re-edit wins
       } else {
         localPut.push(r.data);
@@ -198,6 +221,7 @@ export async function syncNow(): Promise<{ pushed: number; pulled: number; error
     // entries stamped older than the cursor which still have to be retried.
     // Filtering this by the cursor would strand them forever.
     const allDeletions: DeletionRecord[] = await db.getAll('deletions');
+    const offset = await serverOffset();
     const started = Date.now();
     const delta =
       cursor && cursor.userId === userId && started - cursor.lastFull < FULL_SYNC_EVERY_MS
@@ -215,6 +239,7 @@ export async function syncNow(): Promise<{ pushed: number; pulled: number; error
         ledgerResolved: string[];
         localTs: Map<string, number>;
         cloudTs: Map<string, number>;
+        restamped: Timestamped[];
       }
     >();
 
@@ -267,9 +292,10 @@ export async function syncNow(): Promise<{ pushed: number; pulled: number; error
           }
           const deletions = allDeletions.filter((d) => d.kind === kind);
           plans.set(kind, {
-            ...planMerge(localRows, remote, deletions),
+            ...planMerge(localRows, remote, deletions, offset),
             localTs: new Map(localRows.map((r) => [r.id, rowTs(r)])),
-            cloudTs: new Map(remote.map((r) => [r.id, remoteTs(r)])),
+            cloudTs: new Map(remote.map((r) => [r.id, remoteTs(r, offset)])),
+            restamped: [],
           });
         } catch (e) {
           const msg = `${kind}: ${e instanceof Error ? e.message : String(e)}`;
@@ -288,15 +314,18 @@ export async function syncNow(): Promise<{ pushed: number; pulled: number; error
       try {
       const plan = plans.get(kind)!;
       if (plan.push.length) {
-        const envelopes = plan.push.map((row) => ({
-          user_id: userId,
-          kind,
-          id: row.id,
-          data: row,
+        const envelopes = plan.push.map((row) => {
+          const now = Date.now() + offset;
           // Never stamp the cloud with a future time — it would outrank later edits.
-          updated_at: new Date(Math.min(rowTs(row) || Date.now(), Date.now())).toISOString(),
-          deleted: false,
-        }));
+          const updated_at = new Date(localStampTs(rowTs(row) || now, offset)).toISOString();
+          // A future stamp inside the payload would win again on whoever holds it.
+          let data = row;
+          if (rowTs(row) > now + CLOCK_SKEW_MS) {
+            data = { ...row, updatedAt: updated_at };
+            plan.restamped.push(data);
+          }
+          return { user_id: userId, kind, id: row.id, data, updated_at, deleted: false };
+        });
         for (let i = 0; i < envelopes.length; i += UPSERT_CHUNK) {
           const { error: upErr } = await supabase.from('records').upsert(envelopes.slice(i, i + UPSERT_CHUNK));
           if (upErr) throw upErr;
@@ -310,7 +339,7 @@ export async function syncNow(): Promise<{ pushed: number; pulled: number; error
           kind,
           id: d.id,
           data: { id: d.id, _ledger: 1 },
-          updated_at: d.deletedAt,
+          updated_at: new Date(localStampTs(Date.parse(d.deletedAt), offset)).toISOString(),
           deleted: true,
         }));
         for (let i = 0; i < tombstones.length; i += UPSERT_CHUNK) {
@@ -345,13 +374,18 @@ export async function syncNow(): Promise<{ pushed: number; pulled: number; error
         const current = await store.get(id);
         return current != null && rowTs(current) > (plan.localTs.get(id) ?? -1);
       };
+      for (const row of plan.restamped) {
+        // Missing = deleted mid-pass: don't bring it back.
+        if ((await store.get(row.id)) == null || (await editedSince(row.id))) continue;
+        await store.put(row);
+      }
       for (const row of plan.localPut) {
         // Cloud jsonb is untrusted: a malformed row must not reach IndexedDB.
         try { validateRecord(kind, row); } catch { continue; }
         if (await editedSince(row.id)) continue;
         // A row deleted mid-pass is simply missing, which editedSince can't see.
         const deletion: DeletionRecord | undefined = await ledgerStore.get(row.id);
-        if (deletion && Date.parse(deletion.deletedAt) > plan.cloudTs.get(row.id)!) continue;
+        if (deletion && localStampTs(Date.parse(deletion.deletedAt), offset) > plan.cloudTs.get(row.id)!) continue;
         await store.put(row);
         pulled++;
       }
