@@ -162,6 +162,23 @@ describe('a scheduled dose never times itself by its injection date', () => {
     expect(plan.pushTombstone.map(d => d.id)).toEqual(['d1']);
     expect(plan.localPut).toEqual([]);
   });
+
+  // The accepted cost of tolerating slow clocks: inside the 5 min window a
+  // future stamp is trusted, even over a delete made just now.
+  it.each([
+    { minutes: 3, winner: 'the remote row', put: ['d1'], tombstoned: [] },
+    { minutes: 6, winner: 'the local delete', put: [], tombstoned: ['d1'] },
+  ])('a remote row stamped $minutes min ahead vs a local delete: $winner wins', ({ minutes, put, tombstoned }) => {
+    const plan = planMerge(
+      [],
+      [remote('d1', new Date(Date.now() + minutes * 60_000).toISOString())],
+      [{ id: 'd1', kind: 'scheduledDoses', deletedAt: new Date().toISOString() }],
+    );
+    expect({
+      put: plan.localPut.map(r => r.id),
+      tombstoned: plan.pushTombstone.map(d => d.id),
+    }).toEqual({ put, tombstoned });
+  });
 });
 
 describe('server-time anchor', () => {
