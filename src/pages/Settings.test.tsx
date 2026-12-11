@@ -29,6 +29,11 @@ vi.mock('../utils/notifications', () => ({
 
 vi.mock('react-router', () => ({ useNavigate: () => vi.fn() }));
 
+const cloud = vi.hoisted(() => ({ enabled: false }));
+vi.mock('../db/supabase', () => ({
+  get cloudEnabled() { return cloud.enabled; },
+}));
+
 function loadPersistedSettings() {
   const raw = localStorage.getItem('pepdose-settings');
   return raw ? JSON.parse(raw) : null;
@@ -70,6 +75,21 @@ describe('Settings pen click volume', () => {
       select.dispatchEvent(new Event('change', { bubbles: true }));
     });
     expect(loadPersistedSettings().penMlPerClick).toBe(0.02);
+  });
+});
+
+describe('Settings shared-account warning', () => {
+  afterEach(() => { cloud.enabled = false; });
+
+  it('warns that one password exposes both profiles when cloud sync is on', () => {
+    cloud.enabled = true;
+    render(<Settings />);
+    expect(screen.getByRole('note').textContent).toMatch(/both profiles/);
+  });
+
+  it('shows no warning when cloud sync is off', () => {
+    render(<Settings />);
+    expect(screen.queryByRole('note')).toBeNull();
   });
 });
 

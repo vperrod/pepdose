@@ -97,3 +97,9 @@ Anyone holding the shared login (or the anon key plus that login) can read both 
 via the API. Isolation is the `owner` field, enforced in `src/context/ownerFilter.ts` and
 guarded by `src/db/ownerFilterWiring.test.ts`. A DB-level fix needs one login per profile plus a
 `user_id` backfill from `data->>'owner'` — a data-model change, not a patch.
+
+**Shared password rotation cadence (suggested, not enforced by the app):** every 6 months, and
+immediately after a lost or sold device, or any suspected leak. Change the password in Supabase
+Auth, then use **Sign out** on the Export/Import page of one device: it ends every session, though
+an already-issued access token stays valid until it expires. Sign back in on each device with the
+new password. Settings shows a shared-account warning whenever cloud sync is enabled.

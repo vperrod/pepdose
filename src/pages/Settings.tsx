@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { ArrowLeft, Bell, Moon, Clock, Syringe } from 'lucide-react';
+import { cloudEnabled } from '../db/supabase';
 import { DEFAULT_ML_PER_CLICK } from '../utils/penClicks';
 import { readStoredSettings } from '../utils/storedSettings';
 import { requestNotificationPermission, scheduleReminders, showTestNotification, notificationsSupported, triggeredNotificationsSupported } from '../utils/notifications';
@@ -71,6 +72,13 @@ export function Settings() {
       </div>
 
       <div className="space-y-2">
+        {cloudEnabled && (
+          <div role="note" className="card-glass p-4 border border-warning/40 text-xs text-warning leading-relaxed">
+            Cloud sync uses one shared account. Anyone with its password can read both profiles' full history.
+            Keep it in a password manager and change it if it may have leaked.
+          </div>
+        )}
+
         {/* Notifications */}
         <div className="card-glass p-4 stagger-item" style={{ animationDelay: '0.05s' }}>
           <div className="flex items-center gap-3">
