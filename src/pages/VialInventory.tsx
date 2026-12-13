@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router';
 import { ArrowLeft, Plus, Droplets, AlertTriangle, Trash2, X } from 'lucide-react';
-import { getVials, saveVial, updateVial, getAllDoseLogs } from '../db/operations';
+import { getVials, saveVial, updateVial, getDoseLogsForPeptide } from '../db/operations';
 import { PEPTIDES, getPeptideById } from '../data/peptides';
 import type { Vial } from '../db/schema';
 import { format, differenceInDays, parseISO } from 'date-fns';
@@ -64,11 +64,12 @@ export function VialInventory() {
   const load = useCallback(async () => {
     const list = await getVials();
     setVials(list);
-    // One store read instead of one indexed query per active vial (N+1).
-    const allLogs = await getAllDoseLogs();
+    // One indexed read per distinct active peptide, not the whole history.
+    const activeIds = new Set(list.filter(v => v.status === 'active').map(v => v.peptideId));
+    const logs = (await Promise.all([...activeIds].map(id => getDoseLogsForPeptide(id)))).flat();
     const map: Record<string, string> = {};
     for (const v of list.filter(v => v.status === 'active')) {
-      const ownLogs = allLogs.filter(l => l.peptideId === v.peptideId && l.owner === v.owner);
+      const ownLogs = logs.filter(l => l.peptideId === v.peptideId && l.owner === v.owner);
       const d = predictEmptyDate(v.dosesRemaining, ownLogs.map(l => l.date), new Date());
       if (d) map[v.id] = d;
     }

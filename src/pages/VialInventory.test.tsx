@@ -13,8 +13,7 @@ const ops = vi.hoisted(() => ({
   getVials: vi.fn(async () => [] as Vial[]),
   saveVial: vi.fn(async () => 'v1'),
   updateVial: vi.fn(async () => undefined),
-  getDoseLogsForPeptide: vi.fn(async () => []),
-  getAllDoseLogs: vi.fn(async () => [] as DoseLog[]),
+  getDoseLogsForPeptide: vi.fn(async () => [] as DoseLog[]),
 }));
 vi.mock('../db/operations', () => ops);
 
@@ -47,7 +46,7 @@ it("predicts a vial's empty date from its own owner's logs only", async () => {
     dosesRemaining: 10, totalDoses: 20, amountMg: 10, bacWaterMl: 2,
     reconstitutionDate: '2026-08-01T00:00:00.000Z',
   } as Vial]);
-  ops.getAllDoseLogs.mockResolvedValueOnce([
+  ops.getDoseLogsForPeptide.mockResolvedValueOnce([
     { peptideId: 'tirzepatide', owner: 'Victor', date: '2026-08-30' } as DoseLog,
     { peptideId: 'tirzepatide', owner: 'Nadia', date: '2026-08-31' } as DoseLog,
   ]);
