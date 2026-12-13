@@ -534,6 +534,35 @@ describe('backup restore vs newer tombstone (F17 regression)', () => {
 
     expect(localDelete).toEqual([]);
   });
+
+  it('a future-stamped backup row does not outrank a delete made after the restore', async () => {
+    await clearAllData();
+    const log = await logDose({
+      owner: 'Victor',
+      protocolId: 'p1',
+      peptideId: 'bpc-157',
+      date: '2026-07-15',
+      time: '08:00',
+      dose: 250,
+      unit: 'mcg',
+      route: 'subq',
+    });
+    const backup = JSON.parse(await exportAllData('all'));
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2030-01-01T12:00:00Z'));
+      backup.doseLogs[0].updatedAt = '2030-02-01T12:00:00Z';
+      await importData(JSON.stringify(backup), 'Victor');
+      const [restored] = await getAllDoseLogs();
+      // Without the clamp at restore, the row would still count as "written now" an hour later.
+      vi.setSystemTime(new Date('2030-01-01T13:00:00Z'));
+      const { localDelete } = planMerge([restored], [ledgerTombstone(log.id, '2030-01-01T12:01:00Z')]);
+
+      expect(localDelete).toEqual([log.id]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('syncNow', () => {
