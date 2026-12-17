@@ -717,6 +717,50 @@ describe('syncNow', () => {
     expect(result?.pulled).toBe(1);
   });
 
+  it.each([
+    { when: 'after', editedAt: '2026-07-17T10:00:00.001Z', survivingDose: 500 },
+    { when: 'before', editedAt: '2026-07-17T09:59:59.999Z', survivingDose: undefined },
+  ])('device A deletes a dose, device B re-edits it offline 1 ms $when the delete: both converge on $survivingDose', async ({ editedAt, survivingDose }) => {
+    const db = await getDB();
+    const dose = {
+      id: 'log1',
+      owner: 'Victor' as const,
+      protocolId: 'p1',
+      peptideId: 'bpc-157',
+      date: '2026-07-15',
+      time: '08:00',
+      dose: 250,
+      unit: 'mcg' as const,
+      route: 'subq' as const,
+      createdAt: '2026-07-15T08:00:00Z',
+    };
+    const switchDevice = async () => {
+      await Promise.all([db.clear('doseLogs'), db.clear('deletions')]);
+      resetSyncCursor();
+      cloud.upserted = [];
+    };
+
+    // Device A deletes and publishes the tombstone.
+    cloud.remote = [{ kind: 'doseLogs', id: 'log1', data: dose, updated_at: dose.createdAt, deleted: false }];
+    await db.put('deletions', { id: 'log1', kind: 'doseLogs', deletedAt: '2026-07-17T10:00:00.000Z' });
+    await syncNow();
+    cloud.remote = [...cloud.upserted] as typeof cloud.remote;
+
+    // Device B comes online holding its offline edit.
+    await switchDevice();
+    await db.put('doseLogs', { ...dose, dose: 500, updatedAt: editedAt });
+    await syncNow();
+    cloud.remote = cloud.upserted.length ? ([...cloud.upserted] as typeof cloud.remote) : cloud.remote;
+    const onB = (await db.get('doseLogs', 'log1'))?.dose;
+
+    // Device A syncs again with no local copy.
+    await switchDevice();
+    await syncNow();
+    const onA = (await db.get('doseLogs', 'log1'))?.dose;
+
+    expect({ onA, onB }).toEqual({ onA: survivingDose, onB: survivingDose });
+  });
+
   it('one failing kind aborts the sync so no partial side effects persist', async () => {
     cloud.failKinds = new Set(['protocols']);
     const db = await getDB();
