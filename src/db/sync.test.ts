@@ -258,6 +258,11 @@ describe('planMerge invariant coverage / primary merge scenarios', () => {
     expect(planMerge([], [bad]).localPut).toEqual([]);
   });
 
+  it('remote row whose payload carries a nested __proto__ key is not pulled', () => {
+    const data = JSON.parse('{"id":"a","createdAt":"2024-01-01T00:00:00Z","nested":{"__proto__":{"polluted":true}}}');
+    expect(planMerge([], [{ ...remote('a', '2024-01-01T00:00:00Z'), data }]).localPut).toEqual([]);
+  });
+
   it('local row recreated after ledger delete -> ledgerResolved; row stays alive', () => {
     const local: Timestamped[] = [{ id: 'a', createdAt: '2024-06-01T00:00:00Z' }];
     const { push, localDelete, ledgerResolved } = planMerge(

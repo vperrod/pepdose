@@ -74,6 +74,19 @@ async function serverOffset(): Promise<number> {
   }
 }
 
+/** True when a cloud payload carries an own `__proto__`/`constructor`/`prototype`
+ *  key at any depth. JSON.parse creates `__proto__` as a plain own key, so a
+ *  later spread/merge of the row would pollute Object.prototype; such rows are
+ *  never pulled. */
+function hasUnsafeKey(v: unknown): boolean {
+  if (!v || typeof v !== 'object') return false;
+  for (const k of Object.keys(v)) {
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') return true;
+    if (hasUnsafeKey((v as Record<string, unknown>)[k])) return true;
+  }
+  return false;
+}
+
 /** Pure union-merge decision for one record kind. Never drops a live row from
  *  either side on its own authority — local deletes only happen for a remote
  *  tombstone written by a ledger-aware client (`data._ledger`) that is newer
@@ -97,7 +110,9 @@ export function planMerge(
   const local = new Map(localRows.map((r) => [r.id, r]));
   // A live row whose payload id differs from its row id would be written locally
   // under another key (duplicate / overwrite), so it is ignored.
-  const remote = new Map(remoteRows.filter((r) => r.deleted || r.data?.id === r.id).map((r) => [r.id, r]));
+  const remote = new Map(
+    remoteRows.filter((r) => !hasUnsafeKey(r.data) && (r.deleted || r.data?.id === r.id)).map((r) => [r.id, r]),
+  );
   const ledger = new Map(localDeletions.map((d) => [d.id, d]));
   const ids = new Set<string>([...local.keys(), ...remote.keys(), ...ledger.keys()]);
 
