@@ -460,6 +460,29 @@ describe('planMerge', () => {
     expect(localPut.map((r) => r.id)).toEqual(['a']);
   });
 
+  describe('same row edited on two devices offline', () => {
+    const payloadRemote = (dose: number, ts: string): RemoteRow => ({
+      id: 'a',
+      data: { id: 'a', updatedAt: ts, dose } as RemoteRow['data'],
+      updated_at: ts,
+      deleted: false,
+    });
+
+    it('newer remote edit overwrites the older local payload and nothing is pushed back', () => {
+      const local = [{ id: 'a', updatedAt: '2024-01-01T00:00:00Z', dose: 1 }] as Timestamped[];
+      const { push, localPut } = planMerge(local, [payloadRemote(2, '2024-06-01T00:00:00Z')]);
+      expect(push).toEqual([]);
+      expect(localPut).toEqual([{ id: 'a', updatedAt: '2024-06-01T00:00:00Z', dose: 2 }]);
+    });
+
+    it('newer local edit is pushed with its payload and the older remote does not resurrect', () => {
+      const local = [{ id: 'a', updatedAt: '2024-06-01T00:00:00Z', dose: 2 }] as Timestamped[];
+      const { push, localPut } = planMerge(local, [payloadRemote(1, '2024-01-01T00:00:00Z')]);
+      expect(localPut).toEqual([]);
+      expect(push).toEqual([{ id: 'a', updatedAt: '2024-06-01T00:00:00Z', dose: 2 }]);
+    });
+  });
+
   it('respects a cloud tombstone (no resurrection to local)', () => {
     const { localPut } = planMerge([], [remote('a', '2024-01-01T00:00:00Z', true)]);
     expect(localPut).toEqual([]);
